@@ -1,0 +1,63 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  role      Role     @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  profile   Profile?
+  donations Donation[]
+}
+
+model Profile {
+  id        String  @id @default(uuid())
+  userId    String  @unique
+  user      User    @relation(fields: [userId], references: [id])
+  firstName String
+  lastName  String
+  phone     String?
+  address   String?
+}
+
+model Donation {
+  id           String         @id @default(uuid())
+  userId       String?        // Can be anonymous or registered, but if registered we link it
+  user         User?          @relation(fields: [userId], references: [id])
+  amount       Float
+  currency     String         @default("USD")
+  status       DonationStatus @default(PENDING)
+  gatewayTxnId String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  
+  logs         PaymentLog[]
+}
+
+model PaymentLog {
+  id          String   @id @default(uuid())
+  donationId  String
+  donation    Donation @relation(fields: [donationId], references: [id])
+  rawResponse String // Store JSON string of gateway response
+  createdAt   DateTime @default(now())
+}
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum DonationStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}

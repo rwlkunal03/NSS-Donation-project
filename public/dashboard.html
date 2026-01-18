@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NGO User Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="dashboard-grid">
+        <aside class="sidebar">
+            <div class="logo" style="margin-bottom: 2rem;">NGO Core</div>
+            <nav>
+                <a href="#" class="menu-item active">Overview</a>
+                <a href="#" class="menu-item" onclick="logout()">Logout</a>
+            </nav>
+        </aside>
+
+        <main class="main-content">
+            <header style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+                <h2 id="welcome-msg">Welcome, User</h2>
+                <div class="user-badge" id="user-role"
+                    style="background: var(--primary); padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.8rem;">
+                    USER</div>
+            </header>
+
+            <section class="stats-bar">
+                <div class="stat-card">
+                    <h4>Total Donated</h4>
+                    <div class="stat-val" id="total-donated">$0.00</div>
+                </div>
+                <div class="stat-card">
+                    <h4>Last Donation</h4>
+                    <div class="stat-val" id="last-donation">-</div>
+                </div>
+            </section>
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 2rem;">
+                <section>
+                    <h3 style="margin-bottom: 1rem;">Recent Donations</h3>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                                <th>Ref ID</th>
+                            </tr>
+                        </thead>
+                        <tbody id="history-table">
+                            <tr>
+                                <td colspan="4">Loading...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </section>
+
+                <section>
+                    <div class="auth-box" style="border: 1px solid var(--border);">
+                        <h3 style="margin-bottom: 1rem;">Make a Donation</h3>
+                        <form id="donate-form">
+                            <div class="form-group">
+                                <label>Amount (USD)</label>
+                                <input type="number" name="amount" min="1" value="50" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary" style="width: 100%;">Donate</button>
+                        </form>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const token = localStorage.getItem('token');
+        const userStr = localStorage.getItem('user');
+
+        if (!token || !userStr) {
+            window.location.href = 'auth.html';
+        }
+
+        const user = JSON.parse(userStr);
+        document.getElementById('welcome-msg').textContent = `Welcome, ${user.profile?.firstName || 'User'}`;
+        document.getElementById('user-role').textContent = user.role;
+
+        function logout() {
+            localStorage.clear();
+            window.location.href = 'index.html';
+        }
+
+        async function fetchHistory() {
+            try {
+                const res = await fetch('/api/donations/my-history', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+
+                if (res.status === 401 || res.status === 403) {
+                    logout();
+                    return;
+                }
+
+                const data = await res.json();
+                const tbody = document.getElementById('history-table');
+                tbody.innerHTML = '';
+
+                let total = 0;
+
+                if (data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding: 2rem;">No donations yet.</td></tr>';
+                } else {
+                    data.forEach(d => {
+                        if (d.status === 'SUCCESS') total += d.amount;
+
+                        const row = `
+                            <tr>
+                                <td>${new Date(d.createdAt).toLocaleDateString()}</td>
+                                <td>$${d.amount}</td>
+                                <td><span class="status-badge status-${d.status.toLowerCase()}">${d.status}</span></td>
+                                <td style="font-family: monospace;">${d.gatewayTxnId || '-'}</td>
+                            </tr>
+                        `;
+                        tbody.innerHTML += row;
+                    });
+                }
+
+                document.getElementById('total-donated').innerText = `$${total.toFixed(2)}`;
+                if (data.length > 0) {
+                    document.getElementById('last-donation').innerText = new Date(data[0].createdAt).toLocaleDateString();
+                }
+
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        document.getElementById('donate-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const amount = e.target.amount.value;
+
+            try {
+                // 1. Initiate
+                const res = await fetch('/api/donations/initiate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ amount: Number(amount), currency: 'USD' })
+                });
+                const donation = await res.json();
+
+                // 2. Mock Payment (Simulate 1.5s delay)
+                const mockBtn = e.target.querySelector('button');
+                const originalText = mockBtn.innerText;
+                mockBtn.innerText = 'Processing Payment...';
+                mockBtn.disabled = true;
+
+                setTimeout(async () => {
+                    await fetch('/api/donations/webhook', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            donationId: donation.id,
+                            status: 'SUCCESS',
+                            gatewayData: { txn: 'mock_browser_' + Date.now() }
+                        })
+                    });
+
+                    alert('Donation Successful!');
+                    mockBtn.innerText = originalText;
+                    mockBtn.disabled = false;
+                    fetchHistory();
+                }, 1500);
+
+            } catch (err) {
+                alert('Donation failed');
+            }
+        });
+
+        // Load data
+        fetchHistory();
+    </script>
+</body>
+
+</html>
